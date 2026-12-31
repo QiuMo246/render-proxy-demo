@@ -20,16 +20,29 @@ Object.assign(wisp.options, {
 	dns_servers: ["1.1.1.3", "1.0.0.3"],
 });
 
+
+const DEMO_TOKEN = process.env.DEMO_TOKEN || "";
+function authorized(req) {
+  if (!DEMO_TOKEN) return true;
+  const url = new URL(req.url, "http://x");
+  if (url.searchParams.get("k") === DEMO_TOKEN) return "set";
+  return (req.headers.cookie || "").includes("demo_token=" + DEMO_TOKEN);
+}
+
 const fastify = Fastify({
 	serverFactory: (handler) => {
 		return createServer()
 			.on("request", (req, res) => {
+				const auth = authorized(req);
+				if (!auth) { res.writeHead(403, {"Content-Type":"text/plain; charset=utf-8"}); res.end("需要访问口令：链接后面加 ?k=口令"); return; }
+				if (auth === "set") res.setHeader("Set-Cookie", "demo_token=" + DEMO_TOKEN + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000");
 				res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
 				res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
 				handler(req, res);
 			})
 			.on("upgrade", (req, socket, head) => {
-				if (req.url.endsWith("/wisp/")) wisp.routeRequest(req, socket, head);
+				if (!authorized(req)) socket.end();
+				else if (req.url.endsWith("/wisp/")) wisp.routeRequest(req, socket, head);
 				else socket.end();
 			});
 	},
